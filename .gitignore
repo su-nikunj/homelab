@@ -1,0 +1,26 @@
+# Secrets and credentials
+*.dec.yaml
+*.decrypted.yaml
+age.key
+*.agekey
+sops-age.txt
+kubeconfig
+*.kubeconfig
+.kube/
+.env
+.env.*
+!.env.example
+
+# Local tooling
+.flate/
+.terraform/
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+.venv/
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

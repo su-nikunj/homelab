@@ -1,0 +1,74 @@
+name: validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  manifests:
+    name: Render and validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install kustomize
+        run: |
+          set -euo pipefail
+          version=5.8.3
+          curl -sSfLo /tmp/kustomize.tar.gz \
+            "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${version}/kustomize_v${version}_linux_amd64.tar.gz"
+          tar -xzf /tmp/kustomize.tar.gz -C /tmp
+          sudo install -m 0755 /tmp/kustomize /usr/local/bin/kustomize
+
+      - name: Install kubeconform
+        run: |
+          set -euo pipefail
+          version=0.8.0
+          curl -sSfLo /tmp/kubeconform.tar.gz \
+            "https://github.com/yannh/kubeconform/releases/download/v${version}/kubeconform-linux-amd64.tar.gz"
+          tar -xzf /tmp/kubeconform.tar.gz -C /tmp
+          sudo install -m 0755 /tmp/kubeconform /usr/local/bin/kubeconform
+
+      - name: Render and validate apps
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+
+          found=0
+          for dir in apps/*/; do
+            if [[ -f "${dir}kustomization.yaml" || -f "${dir}kustomization.yml" ]]; then
+              found=1
+              echo "::group::${dir}"
+              kustomize build "${dir}" | kubeconform -strict -summary -ignore-missing-schemas
+              echo "::endgroup::"
+            fi
+          done
+
+          if [[ "${found}" -eq 0 ]]; then
+            echo "No app kustomizations found under apps/"
+          fi
+
+      - name: Validate Flux Kustomization paths
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+
+          failed=0
+          for file in clusters/*/*-kustomization.yaml; do
+            path=$(sed -n 's/^[[:space:]]*path:[[:space:]]*//p' "${file}" | head -n1)
+            path=${path#./}
+            if [[ -n "${path}" && ! -d "${path}" ]]; then
+              echo "::error file=${file}::spec.path '${path}' does not exist"
+              failed=1
+            fi
+          done
+          exit "${failed}"
